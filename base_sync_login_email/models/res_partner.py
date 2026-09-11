@@ -9,6 +9,9 @@ class ResPartner(models.Model):
     @api.constrains("email", "active")
     def _check_email_internal_user(self):
         """If the partner belongs to an internal user, validate the email matches the user login"""
+        # Skip the check while loading data files, to avoid blocking installations
+        if self.env.context.get("install_mode"):
+            return
         for partner in self:
             new_email = (partner.email or "").strip().lower()
             internal_users = partner.with_context(active_test=False).user_ids.filtered(lambda u: not u.share)
