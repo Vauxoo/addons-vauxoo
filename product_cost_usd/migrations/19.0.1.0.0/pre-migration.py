@@ -10,12 +10,16 @@ def migrate(cr, version):
 
 
 def _convert_standard_price_usd_to_company_dependent(cr):
-    """Convert standard_price_usd to company-dependent."""
+    """Convert `standard_price_usd` to company-dependent, with the value it had for every company."""
+    if util.column_type(cr, "product_template", "standard_price_usd") == "jsonb":
+        _logger.info("standard_price_usd is already company dependent, nothing to convert")
+        return
     util.make_field_company_dependent(
         cr,
         model="product.template",
         field="standard_price_usd",
         type="float",
-        company_field="company_id",
+        company_field=None,
     )
-    _logger.info("standard_price_usd field has been converted to be company dependent")
+    cr.execute("SELECT FROM product_template WHERE standard_price_usd IS NOT NULL;")
+    _logger.info("standard_price_usd converted to company dependent on %d products", cr.rowcount)
