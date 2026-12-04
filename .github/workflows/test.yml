@@ -1,12 +1,17 @@
 name: tests
 
 on:
-  pull_request_target:
+  pull_request:
     branches:
       - "*.0"
   push:
     branches:
       - "*.0"
+
+# A pull request from a fork gets no secrets and this token is read-only, so the code of the pull
+# request runs without access to anything it could leak or change.
+permissions:
+  contents: read
 
 env:
   CI_COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -18,12 +23,13 @@ jobs:
     runs-on: ubuntu-latest
     name: pre-commit-vauxoo
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ env.CI_COMMIT_SHA }}
+          persist-credentials: false
       - name: Cache pre-commit and pip packages
         id: cache-pre-commit-pip
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
             ~/.cache/pre-commit
@@ -37,9 +43,10 @@ jobs:
     runs-on: ubuntu-latest
     name: No dependency files
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ env.CI_COMMIT_SHA }}
+          persist-credentials: false
       - name: Ensure dependency files don't exist
         run: |
           for reqfile in requirements.txt oca_dependencies.txt ; do
@@ -52,16 +59,25 @@ jobs:
   build_and_test:
     runs-on: ubuntu-latest
     name: Build Docker and test Odoo
+    # The secrets live in this environment, which only the stable branches can use. A pull request
+    # runs without it, so it builds and tests the image on the runner and doesn't push it.
+    environment: ${{ github.event_name == 'push' && 'release' || '' }}
     env:
       SSH_AUTH_SOCK: /tmp/ssh_agent.sock
+      # vxci writes ~/.ssh/known_hosts from these public host keys instead of scanning the servers
+      SSH_KNOWN_HOSTS: |
+        git.vauxoo.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINQqH5uJvrpuFnOCT6xb3Zwc+ptBLXbnYFfJKSC2N3D7
+        github.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=
+        github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+        github.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ env.CI_COMMIT_SHA }}
           persist-credentials: false
       - name: Cache dependencies
         id: cache-build-depends
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
             ~/.cache/pip
@@ -69,11 +85,10 @@ jobs:
             ~/.local/bin/staticv
           key: cache-build-depends
       - name: Set ssh keys
+        if: github.event_name == 'push'
         run: |
           ssh-agent -a $SSH_AUTH_SOCK > /dev/null
           ssh-add - <<< "${{ secrets.PRIVATE_DEPLOY_KEY }}"
-          mkdir -p ~/.ssh/
-          ssh-keyscan -H git.vauxoo.com >> ~/.ssh/known_hosts
       - name: Install Python dependencies
         run: pip install -U deployv vxci
       - name: Install apt dependencies
@@ -85,6 +100,13 @@ jobs:
           command -v orchestsh || wget -qO- https://raw.githubusercontent.com/Orchestsh/orchestsh/master/installer.sh | sh
           command -v staticv || wget -qO- https://raw.githubusercontent.com/OrchestSh/staticv/master/installer.sh | sh
       - name: Build image
+        if: github.event_name == 'pull_request'
+        run: |
+          source variables.sh
+          vxci check_keys
+          vxci build_image
+      - name: Build and push image
+        if: github.event_name == 'push'
         env:
           PRIVATE_DEPLOY_KEY: ${{ secrets.PRIVATE_DEPLOY_KEY }}
           DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
