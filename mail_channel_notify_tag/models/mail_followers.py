@@ -10,5 +10,6 @@ class MailFollowers(models.Model):
         if pids is None:
             pids = set()
         if channel_ids:
-            pids |= set(self.env["mail.channel"].sudo().browse(channel_ids).channel_partner_ids.ids)
+            channels = self.env["mail.thread"]._get_mentionable_channels(channel_ids)
+            pids = set(pids) | set(channels.sudo().channel_partner_ids.ids)
         return super()._get_recipient_data(records, message_type, subtype_id, pids)

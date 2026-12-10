@@ -18,7 +18,16 @@ class MailThread(models.AbstractModel):
 
     @api.returns("mail.message", lambda value: value.id)
     def message_post(self, *, body="", **kwargs):
-        self = self.with_context(mentioned_channel_ids=kwargs.pop("channel_ids", []))
+        channels = self._get_mentionable_channels(kwargs.pop("channel_ids", []))
+        self = self.with_context(mentioned_channel_ids=channels.ids)
         message = super().message_post(body=body, **kwargs)
         self._notify_channels_from_messages(message, **kwargs)
         return message
+
+    def _get_mentionable_channels(self, channel_ids):
+        """Return the mentioned channels the current user may post into."""
+        channels = self.env["mail.channel"].sudo(False).browse(map(int, channel_ids)).exists()
+        channels = channels._filter_access_rules("read")
+        if self.env.user._is_internal():
+            return channels
+        return channels.filtered("is_member")
