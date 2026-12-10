@@ -10,9 +10,17 @@ class MailThread(models.AbstractModel):
 
     def message_post(self, *, body="", **kwargs):
         """Extract channel_ids before they reach the parent validation."""
-        channel_ids = kwargs.pop("channel_ids", [])
-        self = self.with_context(mentioned_channel_ids=channel_ids)
+        channels = self._get_mentionable_channels(kwargs.pop("channel_ids", []))
+        self = self.with_context(mentioned_channel_ids=channels.ids)
         return super().message_post(body=body, **kwargs)
+
+    def _get_mentionable_channels(self, channel_ids):
+        """Return the mentioned channels the current user may post into."""
+        channels = self.env["discuss.channel"].sudo(False).browse(map(int, channel_ids)).exists()
+        channels = channels._filtered_access("read")
+        if self.env.user._is_internal():
+            return channels
+        return channels.filtered("is_member")
 
     def _message_post_after_hook(self, message, msg_values):
         """Repost message to mentioned channels after the message is created."""
