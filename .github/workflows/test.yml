@@ -48,6 +48,22 @@ jobs:
         with:
           ref: ${{ env.CI_COMMIT_SHA }}
           persist-credentials: false
+      - name: Get the latest orchestsh and staticv versions
+        id: get-latest-versions
+        run: |
+          # The release page redirects to the latest tag, which doesn't count against the GitHub API limit
+          latest_version() {
+            read -r http_code redirect_url <<< "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "https://github.com/$1/releases/latest")"
+            version=${redirect_url##*/releases/tag/}
+            if [ -z "$redirect_url" ] || [ "$version" = "$redirect_url" ]; then
+              echo "Could not read the latest release of $1 (HTTP $http_code, redirect: '$redirect_url')" >&2
+              return 1
+            fi
+            echo "$version"
+          }
+          latest_orchestsh_version=$(latest_version OrchestSh/orchestsh)
+          latest_staticv_version=$(latest_version OrchestSh/staticv)
+          echo "key=orchestsh-$latest_orchestsh_version-staticv-$latest_staticv_version" >> "$GITHUB_OUTPUT"
       - name: Cache dependencies
         id: cache-build-depends
         uses: actions/cache@v5
@@ -56,7 +72,7 @@ jobs:
             ~/.cache/pip
             ~/.local/bin/orchestsh
             ~/.local/bin/staticv
-          key: cache-build-depends
+          key: cache-build-depends-${{ steps.get-latest-versions.outputs.key }}
       - name: Install Python dependencies
         run: pip install -U deployv vxci
       - name: Install apt dependencies
