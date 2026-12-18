@@ -15,6 +15,7 @@ env:
   CI_COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
   CI_PROJECT_NAMESPACE: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
   CI_PROJECT_NAME: ${{ github.event.pull_request.head.repo.name || github.event.repository.name }}
+  SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
 
 jobs:
   pre-commit-vauxoo:
@@ -58,7 +59,6 @@ jobs:
     runs-on: ubuntu-latest
     name: Build Docker and test Odoo
     env:
-      SSH_AUTH_SOCK: /tmp/ssh_agent.sock
       PUSH_IMAGE: ${{ github.event_name == 'push' && github.repository_owner == 'Vauxoo' }}
     steps:
       - uses: actions/checkout@v6
@@ -74,13 +74,6 @@ jobs:
             ~/.local/bin/orchestsh
             ~/.local/bin/staticv
           key: cache-build-depends
-      - name: Set ssh keys
-        if: env.PUSH_IMAGE == 'true'
-        run: |
-          ssh-agent -a $SSH_AUTH_SOCK > /dev/null
-          ssh-add - <<< "${{ secrets.PRIVATE_DEPLOY_KEY }}"
-          mkdir -p ~/.ssh/
-          ssh-keyscan -H git.vauxoo.com >> ~/.ssh/known_hosts
       - name: Install Python dependencies
         run: pip install -U deployv vxci
       - name: Install apt dependencies
