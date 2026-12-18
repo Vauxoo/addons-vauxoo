@@ -1,12 +1,15 @@
 name: tests
 
 on:
-  pull_request_target:
+  pull_request:
     branches:
       - "*.0"
   push:
     branches:
       - "*.0"
+
+permissions:
+  contents: read
 
 env:
   CI_COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -21,6 +24,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: ${{ env.CI_COMMIT_SHA }}
+          persist-credentials: false
       - name: Cache pre-commit and pip packages
         id: cache-pre-commit-pip
         uses: actions/cache@v5
@@ -40,6 +44,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: ${{ env.CI_COMMIT_SHA }}
+          persist-credentials: false
       - name: Ensure dependency files don't exist
         run: |
           for reqfile in requirements.txt oca_dependencies.txt ; do
@@ -54,6 +59,7 @@ jobs:
     name: Build Docker and test Odoo
     env:
       SSH_AUTH_SOCK: /tmp/ssh_agent.sock
+      PUSH_IMAGE: ${{ github.event_name == 'push' && github.repository_owner == 'Vauxoo' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -69,6 +75,7 @@ jobs:
             ~/.local/bin/staticv
           key: cache-build-depends
       - name: Set ssh keys
+        if: env.PUSH_IMAGE == 'true'
         run: |
           ssh-agent -a $SSH_AUTH_SOCK > /dev/null
           ssh-add - <<< "${{ secrets.PRIVATE_DEPLOY_KEY }}"
@@ -85,6 +92,13 @@ jobs:
           command -v orchestsh || wget -qO- https://raw.githubusercontent.com/Orchestsh/orchestsh/master/installer.sh | sh
           command -v staticv || wget -qO- https://raw.githubusercontent.com/OrchestSh/staticv/master/installer.sh | sh
       - name: Build image
+        if: env.PUSH_IMAGE != 'true'
+        run: |
+          source variables.sh
+          vxci check_keys
+          vxci build_image
+      - name: Build and push image
+        if: env.PUSH_IMAGE == 'true'
         env:
           PRIVATE_DEPLOY_KEY: ${{ secrets.PRIVATE_DEPLOY_KEY }}
           DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
